@@ -1,100 +1,193 @@
 # Smart Task Manager
 
 [![CI](https://github.com/ErdoganHuseyin/smart-task-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/ErdoganHuseyin/smart-task-manager/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot 4](https://img.shields.io/badge/Spring%20Boot-4-green)
 
-An AI-powered task management REST API built with **Java 21** and **Spring Boot 4**.
+A task management REST API with **AI built in**: type a sentence like
+*"Dentist appointment tomorrow at 3pm, important"* and Claude turns it into a structured task
+with a title, priority and due date. It can also write a short summary of your week.
 
-Users can manage their tasks through a secure REST API, and create tasks from plain
-natural language (e.g. *"Meeting with Ali tomorrow at 3pm, urgent"*), which an LLM turns
-into a structured task with a title, due date and priority.
+Built with **Java 21, Spring Boot 4, PostgreSQL, Spring Security (JWT) and the Claude API**,
+tested with **Testcontainers**, packaged with **Docker** and checked by **GitHub Actions** on every pull request.
 
-> 🚧 Work in progress. This project is being built step by step; see the roadmap below.
+## Features
 
-## Tech stack
+- **Accounts:** register and log in; every request is authenticated with a JWT.
+- **Private data:** users only ever see their own tasks; another user's task answers `404`, not `403`, so IDs leak nothing.
+- **Task CRUD:** create, read, update, delete, change status. Lists are paged, sortable and filterable by status.
+- **AI task creation:** `POST /api/tasks/ai` turns natural language into a task. Dates like "tomorrow" or "Friday evening" are resolved in the user's time zone.
+- **AI weekly summary:** `GET /api/tasks/summary` gives a short summary of open, overdue and recently finished tasks.
+- **Clear errors:** every error uses the standard [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
-| Area          | Technology                                 |
-|---------------|--------------------------------------------|
-| Language      | Java 21                                    |
-| Framework     | Spring Boot 4 (Spring MVC)                 |
-| Database      | PostgreSQL, Spring Data JPA, Flyway        |
-| Security      | Spring Security, JWT                       |
-| AI            | Spring AI + Anthropic Claude               |
-| Testing       | JUnit 5, MockMvc, Testcontainers           |
-| DevOps        | Docker Compose, GitHub Actions             |
+### AI in action
+
+```http
+POST /api/tasks/ai
+{ "text": "Yarın saat 3'te dişçi randevusu, önemli" }
+```
+
+```json
+{
+  "id": 12,
+  "title": "Dişçi randevusu",
+  "description": null,
+  "status": "TODO",
+  "priority": "HIGH",
+  "dueDate": "2026-11-29T12:00:00Z",
+  "createdAt": "2026-11-28T13:05:41Z",
+  "updatedAt": "2026-11-28T13:05:41Z"
+}
+```
+
+"Yarın saat 3" (tomorrow at 3) became 15:00 Istanbul time, stored as UTC, and "önemli" (important) became `HIGH`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Client -->|JWT| Security[Spring Security]
+    Security --> Controllers
+    Controllers --> Services
+    Services --> Repos[Spring Data JPA]
+    Repos --> DB[(PostgreSQL)]
+    Services -->|AiClient interface| Claude[Claude API]
+    Flyway -.->|schema migrations| DB
+```
+
+The code is split by feature, each with its own controller, service, repository and DTOs:
+
+```
+src/main/java/com/erdoganhuseyin/taskmanager
+├── task/       Task CRUD (entity, repository, service, controller, dto/)
+├── ai/         AI features: AiClient interface, ClaudeAiClient, AiTaskService
+├── auth/       Register, login, current user
+├── user/       User entity and repository
+├── security/   JWT configuration, password hashing
+└── common/     Global error handling
+src/main/resources/db/migration   Flyway SQL migrations
+```
+
+## Design decisions
+
+A few choices worth explaining:
+
+| Decision | Why |
+|---|---|
+| **DTO records** instead of exposing entities | The API contract stays stable when the database changes, and clients cannot set fields like `id` or `owner`. |
+| **Flyway** owns the schema, Hibernate only validates it | Schema changes are versioned, reviewed SQL, not something generated at startup. |
+| **404 for other users' tasks** | A `403` would confirm the task exists. |
+| **`AiClient` interface** in front of the Claude SDK | Tests mock it, so the suite runs without an API key and costs nothing. |
+| **Structured output** for AI parsing | Claude must return JSON matching the `ParsedTask` schema, so there is no fragile text parsing. Invalid dates are dropped rather than failing the request. |
+| **No `@Transactional` around the AI call** | The Claude call can take seconds; holding a database connection that long would exhaust the pool under load. |
+| **Secrets only from environment variables** | `JWT_SECRET` and `ANTHROPIC_API_KEY` never appear in code, config files or the Docker image. |
+| **Multi-stage Dockerfile**, non-root user | Small runtime image without build tools, and less damage if the app is compromised. |
 
 ## Getting started
 
-Requirements: **JDK 21** and **Docker**. Maven is not required; the project ships with the Maven Wrapper.
+### Option 1: everything in Docker
 
-```bash
-# Start PostgreSQL locally
-docker compose up -d
-
-# Run the tests (Testcontainers starts its own PostgreSQL)
-./mvnw test
-
-# Start the application on http://localhost:8080
-./mvnw spring-boot:run
-```
-
-On Windows, use `mvnw.cmd` instead of `./mvnw`.
-
-### Run everything in Docker
-
-No JDK needed, only Docker. This builds the app image and starts it together with PostgreSQL:
+Requirements: only **Docker**.
 
 ```bash
 docker compose --profile app up --build
 ```
 
-To enable the AI endpoints, put `ANTHROPIC_API_KEY=...` in a `.env` file next to `compose.yaml`
-(it is git-ignored) or export it in your shell first. Without a key, the AI endpoints answer 503.
+The first build downloads dependencies and can take several minutes; later builds are cached.
+Then open **http://localhost:8080/swagger-ui.html**.
 
-- API docs (Swagger UI): http://localhost:8080/swagger-ui.html
-- Health check: http://localhost:8080/actuator/health
+To enable the AI endpoints, create a `.env` file next to `compose.yaml` (it is git-ignored):
 
-Database settings can be overridden with the `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` environment variables.
+```
+ANTHROPIC_API_KEY=your-key-from-console.anthropic.com
+```
+
+Without a key the app still runs; only the AI endpoints answer `503`.
+
+### Option 2: run from your IDE
+
+Requirements: **JDK 21** and **Docker** (for PostgreSQL). Maven is not required; the project ships with the Maven Wrapper.
+
+```bash
+docker compose up -d        # PostgreSQL only
+./mvnw spring-boot:run      # the app on http://localhost:8080
+```
+
+On Windows, use `mvnw.cmd` instead of `./mvnw`.
+
+### Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | local PostgreSQL | Database connection |
+| `JWT_SECRET` | dev-only value | **Set a long random value in production** (at least 32 bytes) |
+| `JWT_EXPIRATION` | `1h` | Token lifetime |
+| `ANTHROPIC_API_KEY` | empty | Enables the AI endpoints |
+| `AI_MODEL` | `claude-opus-5-5` (`claude-haiku-5-5` in Docker) | Claude model |
+| `AI_TIME_ZONE` | `Europe/Istanbul` | Time zone used to resolve "tomorrow", "Friday", etc. |
 
 ## API
 
-| Method | Endpoint             | Description                                      |
-|--------|----------------------|--------------------------------------------------|
-| GET    | `/api/tasks`         | List tasks (paged, optional `?status=TODO`)      |
-| GET    | `/api/tasks/{id}`    | Get a task                                       |
-| POST   | `/api/tasks`         | Create a task                                    |
-| PUT    | `/api/tasks/{id}`    | Update a task                                    |
-| DELETE | `/api/tasks/{id}`    | Delete a task                                    |
+Full interactive docs: **Swagger UI** at `/swagger-ui.html`. Health check: `/actuator/health`.
 
-Example:
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/auth/register` | Create an account |
+| POST | `/api/auth/login` | Get a JWT |
+| GET | `/api/auth/me` | Current user |
+| GET | `/api/tasks` | List your tasks (paged, `?status=TODO`, `?sort=dueDate,asc`) |
+| GET | `/api/tasks/{id}` | Get a task |
+| POST | `/api/tasks` | Create a task |
+| PUT | `/api/tasks/{id}` | Update a task |
+| PATCH | `/api/tasks/{id}/status` | Change only the status |
+| DELETE | `/api/tasks/{id}` | Delete a task |
+| POST | `/api/tasks/ai` | **AI:** create a task from a sentence |
+| GET | `/api/tasks/summary` | **AI:** summary of your week |
+
+### Try it with curl
 
 ```bash
-curl -X POST http://localhost:8080/api/tasks \
-  -H "Content-Type: application/json" \
-  -d '{"title": "Prepare for interview", "priority": "HIGH", "dueDate": "2026-12-01T09:00:00Z"}'
+# 1. Register and log in
+curl -X POST localhost:8080/api/auth/register -H "Content-Type: application/json" \
+  -d '{"email": "demo@example.com", "password": "demo-password"}'
+
+TOKEN=$(curl -s -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" \
+  -d '{"email": "demo@example.com", "password": "demo-password"}' | jq -r .accessToken)
+
+# 2. Create a task from plain language
+curl -X POST localhost:8080/api/tasks/ai -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"text": "Finish the internship application by Friday evening"}'
+
+# 3. List your tasks
+curl localhost:8080/api/tasks -H "Authorization: Bearer $TOKEN"
 ```
 
-Errors use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format:
+Errors look like this:
 
 ```json
 {"status": 404, "title": "Not Found", "detail": "Task not found: 99", "instance": "/api/tasks/99"}
 ```
 
-## Project structure
+## Testing
 
+```bash
+./mvnw verify
 ```
-src/main/java/.../taskmanager
-├── task/                  # Task feature: entity, repository, service, controller
-│   └── dto/               # Request/response records (the API contract)
-└── common/                # Cross-cutting: error handling, web config
-src/main/resources/db/migration   # Flyway SQL migrations (database schema history)
-```
+
+- **Unit tests** for services and pure logic (Mockito)
+- **Web layer tests** for controllers and validation (MockMvc)
+- **Integration tests** against a real PostgreSQL started by **Testcontainers**, including security and ownership rules
+- The Claude API is mocked, so tests need no API key and make no paid calls
+
+**CI:** every pull request runs the full test suite, then builds the Docker image and checks that the app starts and `/actuator/health` reports `UP`.
 
 ## Roadmap
 
-- [x] Project skeleton, health check, first test
-- [x] Task CRUD API with PostgreSQL
-- [ ] User registration and login with JWT
-- [ ] AI: create tasks from natural language
-- [ ] AI: weekly task summary
-- [ ] Docker Compose and GitHub Actions CI
-- [ ] Deployment
+- [x] Task CRUD API with PostgreSQL and Flyway
+- [x] Registration, login and JWT; per-user data
+- [x] AI: create tasks from natural language (Claude, structured output)
+- [x] AI: weekly summary
+- [x] GitHub Actions CI and Docker
+- [ ] Deployment with a public demo URL
+- [ ] Refresh tokens
+- [ ] Rate limiting for the AI endpoints
