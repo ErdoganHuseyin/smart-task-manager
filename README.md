@@ -11,6 +11,17 @@ with a title, priority and due date. It can also write a short summary of your w
 Built with **Java 21, Spring Boot 4, PostgreSQL, Spring Security (JWT) and the Claude API**,
 tested with **Testcontainers**, packaged with **Docker** and checked by **GitHub Actions** on every pull request.
 
+## Live demo
+
+**Swagger UI:** https://smart-task-manager-gd5e.onrender.com/swagger-ui.html
+
+1. `POST /api/auth/register` with any email and a password of 8+ characters
+2. `POST /api/auth/login`, copy the `accessToken`
+3. Click **Authorize**, paste the token, then try `POST /api/tasks/ai`
+
+> Runs on Render's free plan with a Neon PostgreSQL database. After 15 minutes without traffic the app sleeps,
+> so the **first request can take about a minute**; after that it is fast.
+
 ## Tech stack
 
 | Area | Technology |
@@ -201,6 +212,6 @@ Errors look like this:
 - [x] AI: create tasks from natural language (Claude, structured output)
 - [x] AI: weekly summary
 - [x] GitHub Actions CI and Docker
-- [ ] Deployment with a public demo URL
+- [x] Deployment: Docker on Render, PostgreSQL on Neon
 - [ ] Refresh tokens
 - [ ] Rate limiting for the AI endpoints
