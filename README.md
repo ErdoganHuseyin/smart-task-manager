@@ -11,6 +11,19 @@ with a title, priority and due date. It can also write a short summary of your w
 Built with **Java 21, Spring Boot 4, PostgreSQL, Spring Security (JWT) and the Claude API**,
 tested with **Testcontainers**, packaged with **Docker** and checked by **GitHub Actions** on every pull request.
 
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 4 (Spring MVC), Bean Validation |
+| Database | PostgreSQL 17, Spring Data JPA, Flyway |
+| Security | Spring Security, OAuth2 Resource Server (JWT), BCrypt |
+| AI | Anthropic Claude via the official Java SDK (structured output) |
+| Docs | springdoc-openapi (Swagger UI) |
+| Testing | JUnit 5, Mockito, MockMvc, Testcontainers |
+| DevOps | Docker (multi-stage), Docker Compose, GitHub Actions |
+
 ## Features
 
 - **Accounts:** register and log in; every request is authenticated with a JWT.
